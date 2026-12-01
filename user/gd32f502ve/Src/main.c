@@ -128,27 +128,11 @@ AUTOSTART_PROCESSES(&project_process);
   */
 int main(void)
  {
-#ifdef QAPP_BUILD
-  /* The vector table of this image is linked at QUILLA_QBOOT_APP_START, so
-   * SCB->VTOR has to follow it. The QBOOT already sets VTOR before branching,
-   * but this image is also reachable from a debugger or from a mass-erase +
-   * load, and an unrelocated table means the first exception vectors into the
-   * erased QBOOT region. Do it before any interrupt can fire. */
-  SCB->VTOR = QUILLA_QBOOT_APP_START;
-#endif
-
-  /* Interrupts are unmasked explicitly here rather than relying on
-   * platform_init_stage_two(): this image can be entered from the QBOOT
-   * branch, not only from reset, and PRIMASK is part of the hand-over state.
-   * With interrupts masked SysTick never runs, so clock_time() freezes and no
-   * etimer ever expires - the process would stop right after its first
-   * etimer_set(). */
-  __enable_irq();
-
-  /* Anti-rollback self-check (APP-side obfuscation). Refuses to run if the
-   * in-flash security-version region is internally inconsistent. Honest scope:
-   * this is NOT a cryptographic control -- the real gate is QBOOT's signature +
-   * floor. See quilla-app-secver.h. Disabled when QUILLA_APP_SECVER_SELFCHECK=0. */
+  /* Anti-rollback self-check first: if the in-flash region is inconsistent,
+   * halt before starting clocks/timers/interrupts. quilla_app_halt() parks in
+   * cpsid i + wfi. Honest scope: this is NOT a cryptographic control -- the
+   * real gate is QBOOT's signature + floor. See quilla-app-secver.h. Disabled
+   * when QUILLA_APP_SECVER_SELFCHECK=0. */
 #if QUILLA_APP_SECVER_SELFCHECK
   quilla_app_secver_selfcheck();
 #endif
@@ -160,7 +144,15 @@ int main(void)
    * which is the intended bring-up check. */
   (void)kern_stack_init();
 
+  /* Time bases next: the ISR dependencies set up by soc_init() (clock/rtimer/
+   * lpm) must be live before any tick can fire. */
   platform_init_stage_one();
+
+  /* Unmask explicitly instead of relying on platform_init_stage_two(), which
+   * is not called here: this image can be entered from the QBOOT branch, not
+   * only from reset, and PRIMASK is part of the hand-over state. With PRIMASK
+   * set SysTick never runs, clock_time() freezes and no etimer ever expires. */
+  __enable_irq();
 
   if(process_init() != KERN_OK) {
     APP_ErrorHandler("process_init");
@@ -195,8 +187,6 @@ int main(void)
 
   /* Initialize GPIO */
   APP_GpioConfig();
-
-  autostart_start(autostart_processes);
 
 #if SHELLPORT_CONF_ENABLED
   shellport_init();
@@ -245,6 +235,10 @@ int main(void)
                                      APP_LOOP_BUDGET);
   app_heartbeat_flow = kern_flow_register("app-heartbeat", KERN_FLOW_MASK(1),
                                           APP_HEARTBEAT_BUDGET);
+
+  /* Start autostart processes only after both flows are registered: a process
+   * that produces a checkpoint on its first run must find a registered id. */
+  autostart_start(autostart_processes);
 
   /* Arm last, with everything above proven to have run: from here a missed
    * cycle is a reset. Note that the FWDGT keeps counting through lpm_enter()

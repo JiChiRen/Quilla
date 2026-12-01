@@ -33,12 +33,28 @@ OF SUCH DAMAGE.
 
 #include "gd32f50x.h"
 
+#if defined(QAPP_BUILD)
+/* The APP partition offset is owned by the boot layer, not by this file:
+ * QUILLA_QBOOT_APP_OFFSET derives from QUILLA_QBOOT_APP_START in
+ * os/services/quilla-qboot/quilla-qboot-hal.h, so boot and APP can never drift
+ * apart. Mirrors the PY32F040xB port. Source-relative include: resolves from
+ * every build entry.
+ *
+ * Define the flash base as a plain integer before including the header: the
+ * GD32 device header defines FLASH_BASE with a (uint32_t) cast, which is not
+ * a valid preprocessor constant and would break the page-alignment #if in
+ * quilla-qboot-hal.h. The value is the same 0x08000000 either way. */
+#define QUILLA_QBOOT_FLASH_BASE  0x08000000U
+#include "../../../../../../../../os/services/quilla-qboot/quilla-qboot-hal.h"
+#define VECT_TAB_OFFSET  QUILLA_QBOOT_APP_OFFSET
+#else
+#define VECT_TAB_OFFSET  (uint32_t)0x00
+#endif
+
 /* system frequency define */
 #define __IRC8M           (IRC8M_VALUE)            /* internal 8 MHz RC oscillator frequency */
 #define __HXTAL           (HXTAL_VALUE)            /* high speed crystal oscillator frequency */
 #define __SYS_OSC_CLK     (__IRC8M)                /* main oscillator frequency */
-
-#define VECT_TAB_OFFSET  (uint32_t)0x00            /* vector table base offset */
 
 /* select a system clock by uncommenting the following line */
 #if (defined(GD32F502) || defined(GD32F503) || defined(GD32F505))

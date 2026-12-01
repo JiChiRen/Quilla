@@ -122,19 +122,26 @@ int main(void)
   /* No VTOR to relocate on RISC-V: handle_reset already pointed mtvec at this
    * image's _vector_base. */
 
-  /* Interrupts are unmasked explicitly here: this image can be entered from
-   * the QBOOT branch (which leaves mstatus.MIE clear, like a real reset), not
-   * only from reset. With interrupts masked SysTick never runs, so
-   * clock_time() freezes and no etimer ever expires. */
-  __enable_irq();
-
+  /* Anti-rollback self-check first, before clocks/timers/interrupts start.
+   * Compiled out on this port (see the file header): the APP-side check uses
+   * Cortex-M "cpsid i", which has no RISC-V equivalent; the real gate is
+   * QBOOT's signature + floor. Kept in the same slot as the ARM ports so the
+   * start-up order stays identical. */
 #if QUILLA_APP_SECVER_SELFCHECK
   quilla_app_secver_selfcheck();
 #endif
 
   (void)kern_stack_init();
 
+  /* Time bases next: the ISR dependencies set up by soc_init() (clock/rtimer/
+   * lpm) must be live before any tick can fire. */
   platform_init_stage_one();
+
+  /* Unmask explicitly rather than relying on platform_init_stage_two(), which
+   * is not called here: this image can be entered from the QBOOT branch (which
+   * leaves mstatus.MIE clear, like a real reset), not only from reset. With MIE
+   * clear SysTick never runs, so clock_time() freezes and no etimer expires. */
+  __enable_irq();
 
   if(process_init() != KERN_OK) {
     APP_ErrorHandler("process_init");
@@ -157,8 +164,6 @@ int main(void)
   }
 
   APP_GpioConfig();
-
-  autostart_start(autostart_processes);
 
 #if SHELLPORT_CONF_ENABLED
   shellport_init();
@@ -191,6 +196,10 @@ int main(void)
                                      APP_LOOP_BUDGET);
   app_heartbeat_flow = kern_flow_register("app-heartbeat", KERN_FLOW_MASK(1),
                                           APP_HEARTBEAT_BUDGET);
+
+  /* Start autostart processes only after both flows are registered: a process
+   * that produces a checkpoint on its first run must find a registered id. */
+  autostart_start(autostart_processes);
 
   /* Arm last, with everything above proven to have run. The IWDG keeps
    * counting through lpm_enter(): this port's deepest mode is PM0 (sleep),

@@ -160,22 +160,11 @@ app_print_reset_cause(void)
   */
 int main(void)
 {
-  /* Reset of all peripherals, Initializes the Systick. */
-  // HAL_Init();
-  platform_init_stage_one();
-
-  /* platform_init_stage_two() owns the only INTERRUPTS_ENABLE() (= __enable_irq())
-   * in the platform code, and it is not called here. Make it explicit: this image
-   * can be entered from the QIAP branch, not only from reset, and PRIMASK is part
-   * of the hand-over state. With interrupts masked SysTick never runs, so
-   * clock_time() freezes and no etimer ever expires - the process would stop
-   * right after its first etimer_set(). */
-  __enable_irq();
-
-  /* Anti-rollback self-check (APP-side obfuscation). Refuses to run if the
-   * in-flash security-version region is internally inconsistent. Honest scope:
-   * this is NOT a cryptographic control -- the real gate is QBOOT's signature +
-   * floor. See quilla-app-secver.h. Disabled when QUILLA_APP_SECVER_SELFCHECK=0. */
+  /* Anti-rollback self-check first: if the in-flash region is inconsistent,
+   * halt before starting clocks/timers/interrupts. quilla_app_halt() parks in
+   * cpsid i + wfi. Honest scope: this is NOT a cryptographic control -- the
+   * real gate is QBOOT's signature + floor. See quilla-app-secver.h. Disabled
+   * when QUILLA_APP_SECVER_SELFCHECK=0. */
 #if QUILLA_APP_SECVER_SELFCHECK
   quilla_app_secver_selfcheck();
 #endif
@@ -186,6 +175,18 @@ int main(void)
    * board in a reset loop. The "stack" shell command reports "not armed",
    * which is the intended bring-up check. */
   (void)kern_stack_init();
+
+  /* Time bases next: HAL_Init()/clock_init()/rtimer_init() run inside
+   * platform_init_stage_one() and must be live before any tick can fire. */
+  platform_init_stage_one();
+
+  /* platform_init_stage_two() owns the only INTERRUPTS_ENABLE() (= __enable_irq())
+   * in the platform code, and it is not called here. Make it explicit: this image
+   * can be entered from the QIAP branch, not only from reset, and PRIMASK is part
+   * of the hand-over state. With interrupts masked SysTick never runs, so
+   * clock_time() freezes and no etimer ever expires - the process would stop
+   * right after its first etimer_set(). */
+  __enable_irq();
 
   if(process_init() != KERN_OK) {
     APP_ErrorHandler("process_init");
@@ -219,43 +220,16 @@ int main(void)
     APP_ErrorHandler("qwdt_init");
   }
 
-  // energest_init();
-
 #if STACK_CHECK_ENABLED
   stack_check_init();
 #endif
 
   /* Initialize GPIO */
   APP_GpioConfig();
-  // platform_init_stage_two();
 
-#if QUEUEBUF_ENABLED
-  queuebuf_init();
-#endif /* QUEUEBUF_ENABLED */
-  // netstack_init();
-  // node_id_init();
-#if ECC_ENABLED
-  ecc_init();
-#endif /* ECC_ENABLED */
-
-//   LOG_INFO("Starting " CONTIKI_VERSION_STRING "\n");
-//   LOG_DBG("TARGET=%s", CONTIKI_TARGET_STRING);
-// #ifdef CONTIKI_BOARD_STRING
-//   LOG_DBG_(", BOARD=%s", CONTIKI_BOARD_STRING);
-// #endif
-//   LOG_DBG_("\n");
-
-  // platform_init_stage_three();
-
-#if BUILD_WITH_RPL_BORDER_ROUTER
-  rpl_border_router_init();
-  LOG_DBG("With RPL Border Router\n");
-#endif /* BUILD_WITH_RPL_BORDER_ROUTER */
-
-#if BUILD_WITH_ORCHESTRA
-  orchestra_init();
-  LOG_DBG("With Orchestra\n");
-#endif /* BUILD_WITH_ORCHESTRA */
+  /* This is a serial bootloader target: no network stack is linked (see
+   * EIDE/Makefile), so the Contiki netstack/ECC/RPL/Orchestra init calls from
+   * the template are deliberately absent here rather than commented out. */
 
 #if SHELLPORT_CONF_ENABLED
   shellport_init();
@@ -303,25 +277,6 @@ int main(void)
   }
 #endif
 #endif /* SHELLPORT_CONF_ENABLED */
-
-#if BUILD_WITH_COAP
-  coap_engine_init();
-  LOG_DBG("With CoAP\n");
-#endif /* BUILD_WITH_COAP */
-
-#if BUILD_WITH_SNMP
-  snmp_init();
-  LOG_DBG("With SNMP\n");
-#endif /* BUILD_WITH_SNMP */
-
-#if BUILD_WITH_SIMPLE_ENERGEST
-  simple_energest_init();
-#endif /* BUILD_WITH_SIMPLE_ENERGEST */
-
-#if BUILD_WITH_TSCH_CS
-  /* Initialize the channel selection module */
-  tsch_cs_adaptations_init();
-#endif /* BUILD_WITH_TSCH_CS */
 
   /* Register the monitored flows before anything can produce a checkpoint,
    * so no cycle starts from an unregistered id. Registration failure means

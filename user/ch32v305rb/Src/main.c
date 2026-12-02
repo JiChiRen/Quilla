@@ -137,18 +137,22 @@ int main(void)
    * lpm) must be live before any tick can fire. */
   platform_init_stage_one();
 
-  /* Unmask explicitly rather than relying on platform_init_stage_two(), which
-   * is not called here: this image can be entered from the QBOOT branch (which
-   * leaves mstatus.MIE clear, like a real reset), not only from reset. With MIE
-   * clear SysTick never runs, so clock_time() freezes and no etimer expires. */
-  __enable_irq();
-
+  /* Contiki three-stage contract (os/contiki-main.c): the core modules come
+   * up in main(), between stage_one and stage_two, and stage_two is the last
+   * boot step before the drivers. It owns the only INTERRUPTS_ENABLE() in the
+   * platform code. This image can be entered from the QBOOT branch (which
+   * leaves mstatus.MIE clear, like a real reset), not only from reset: with
+   * MIE clear SysTick never runs, so clock_time() freezes and no etimer
+   * expires. */
   if(process_init() != KERN_OK) {
     APP_ErrorHandler("process_init");
   }
   if(process_start(&etimer_process, NULL) != KERN_OK) {
     APP_ErrorHandler("process_start");
   }
+
+  /* Same tail as the stock main(): core is up, now unmask interrupts. */
+  platform_init_stage_two();
 
   /* Measure the IWDG's LSI clock before the watchdog is dimensioned. A failed
    * measurement does not stop the boot: the watchdog falls back to its

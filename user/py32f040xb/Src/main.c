@@ -180,14 +180,13 @@ int main(void)
    * platform_init_stage_one() and must be live before any tick can fire. */
   platform_init_stage_one();
 
-  /* platform_init_stage_two() owns the only INTERRUPTS_ENABLE() (= __enable_irq())
-   * in the platform code, and it is not called here. Make it explicit: this image
-   * can be entered from the QIAP branch, not only from reset, and PRIMASK is part
-   * of the hand-over state. With interrupts masked SysTick never runs, so
-   * clock_time() freezes and no etimer ever expires - the process would stop
-   * right after its first etimer_set(). */
-  __enable_irq();
-
+  /* Contiki three-stage contract (os/contiki-main.c): the core modules come
+   * up in main(), between stage_one and stage_two, and stage_two is the last
+   * boot step before the drivers. It owns the only INTERRUPTS_ENABLE() (= __enable_irq())
+   * in the platform code. This image can be entered from the QIAP branch, not
+   * only from reset, and PRIMASK is part of the hand-over state: with it set
+   * SysTick never runs, so clock_time() freezes and no etimer ever expires -
+   * the process would stop right after its first etimer_set(). */
   if(process_init() != KERN_OK) {
     APP_ErrorHandler("process_init");
   }
@@ -195,6 +194,13 @@ int main(void)
     APP_ErrorHandler("process_start");
   }
   // ctimer_init();
+
+#if STACK_CHECK_ENABLED
+  stack_check_init();
+#endif
+
+  /* Same tail as the stock main(): core is up, now unmask interrupts. */
+  platform_init_stage_two();
 
   /* Watchdog first. qwdt_init() is called directly rather than through
    * watchdog_init() because this port wants the result: a timeout that cannot
@@ -219,10 +225,6 @@ int main(void)
   if(qwdt_init() != KERN_OK) {
     APP_ErrorHandler("qwdt_init");
   }
-
-#if STACK_CHECK_ENABLED
-  stack_check_init();
-#endif
 
   /* Initialize GPIO */
   APP_GpioConfig();

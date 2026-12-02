@@ -148,18 +148,21 @@ int main(void)
    * lpm) must be live before any tick can fire. */
   platform_init_stage_one();
 
-  /* Unmask explicitly instead of relying on platform_init_stage_two(), which
-   * is not called here: this image can be entered from the QBOOT branch, not
-   * only from reset, and PRIMASK is part of the hand-over state. With PRIMASK
-   * set SysTick never runs, clock_time() freezes and no etimer ever expires. */
-  __enable_irq();
-
+  /* Contiki three-stage contract (os/contiki-main.c): the core modules come
+   * up in main(), between stage_one and stage_two, and stage_two is the last
+   * boot step before the drivers. It owns the only INTERRUPTS_ENABLE() in the
+   * platform code. This image can be entered from the QBOOT branch, not only
+   * from reset, and PRIMASK is part of the hand-over state: with it set
+   * SysTick never runs, clock_time() freezes and no etimer ever expires. */
   if(process_init() != KERN_OK) {
     APP_ErrorHandler("process_init");
   }
   if(process_start(&etimer_process, NULL) != KERN_OK) {
     APP_ErrorHandler("process_start");
   }
+
+  /* Same tail as the stock main(): core is up, now unmask interrupts. */
+  platform_init_stage_two();
 
   /* Measure IRC40K before the watchdog is dimensioned. qclk reads the rtimer
    * that soc_init() started above, so both sides of the comparison are running

@@ -57,43 +57,11 @@ platform_init_stage_one(void)
 void
 platform_init_stage_two()
 {
-  /*
-   * Character I/O Initialisation.
-   * When the UART receives a character it will call serial_line_input_byte to
-   * notify the core. The same applies for the USB driver.
-   *
-   * If slip-arch is also linked in afterwards (e.g. if we are a border router)
-   * it will overwrite one of the two peripheral input callbacks. Characters
-   * received over the relevant peripheral will be handled by
-   * slip_input_byte instead
-   */
-#if UART_CONF_ENABLE
-  uart_init(0);
-  uart_init(1);
-  uart_set_input(SERIAL_LINE_CONF_UART, serial_line_input_byte);
-#endif
-
-#if USB_SERIAL_CONF_ENABLE
-  usb_serial_init();
-  usb_serial_set_input(serial_line_input_byte);
-#endif
-
-  // serial_line_init();
-
-  // /* Initialise the H/W RNG engine. */
-  // random_init(0);
-
-  // udma_init();
-
-#if CRYPTO_CONF_INIT
-  crypto_init();
-  crypto_disable();
-#endif
-
-  /* Populate linkaddr_node_addr */
-//  ieee_addr_cpy_to(linkaddr_node_addr.u8, LINKADDR_SIZE);
-
-  // button_hal_init();
+  /* Character I/O is brought up by shellport_init() from main.c, not here:
+   * this port has no second UART and no USB device port in use. The stock
+   * uart/usb/crypto init blocks were dead code (UART_CONF_ENABLE,
+   * USB_SERIAL_CONF_ENABLE and CRYPTO_CONF_INIT are not defined for this
+   * port) and have been removed. */
 
   INTERRUPTS_ENABLE();
 }
